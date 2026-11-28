@@ -60,15 +60,6 @@
 
       settings = {
         mgr.show_symlink = false;
-        opener = {
-          extract = [
-            {
-              run = ''ouch d -y "$@"'';
-              desc = "Extract here with ouch";
-              for = "unix";
-            }
-          ];
-        };
         plugin = let
           username = config.home.username;
           media = [
@@ -124,23 +115,21 @@
         mgr.prepend_keymap = [
           {
             on = ["<C-n>"];
-            run = ''
-              shell 'dragon-drop -x -i -T "$1"' --confirm
-            '';
-            desc = ''Drag and Drop item'';
+            run = "shell -- dragon-drop -x -i -T %h";
+            desc = "Drag and Drop hovered item";
           }
           {
             on = ["y"];
             run = [
               "yank"
               ''
-                shell --confirm 'for path in "$@"; do echo "file://$path"; done | wl-copy -t text/uri-list'
+                shell -- for path in %s; do echo "file://$path"; done | wl-copy -t text/uri-list
               ''
             ];
           }
           {
             on = ["!"];
-            run = "shell '$SHELL' --block --confirm";
+            run = "shell '$SHELL' --block";
             desc = "Open shell here";
           }
           {
