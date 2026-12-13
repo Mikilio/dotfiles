@@ -101,6 +101,7 @@ in {
                   (o.patches or [])
                   ++ [
                     ./fjord/no_drm.patch
+                    ./fjord/no_zip_mime.patch
                   ];
               });
           };

@@ -1,0 +1,8 @@
+diff --git a/program_info/org.unmojang.FjordLauncher.desktop.in b/program_info/org.unmojang.FjordLauncher.desktop.in
+--- a/program_info/org.unmojang.FjordLauncher.desktop.in
++++ b/program_info/org.unmojang.FjordLauncher.desktop.in
+@@ -11,3 +11,3 @@
+ Keywords=game;minecraft;mc;
+ StartupWMClass=@Launcher_CommonName@
+-MimeType=application/zip;application/x-modrinth-modpack+zip;x-scheme-handler/curseforge;x-scheme-handler/prismlauncher;x-scheme-handler/@Launcher_APP_BINARY_NAME@;
++MimeType=application/x-modrinth-modpack+zip;x-scheme-handler/curseforge;x-scheme-handler/prismlauncher;x-scheme-handler/@Launcher_APP_BINARY_NAME@;
