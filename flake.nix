@@ -116,8 +116,6 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    stylix.url = "github:nix-community/stylix";
-
     srvos.url = "github:nix-community/srvos";
 
     templates.url = "github:NixOS/templates";
