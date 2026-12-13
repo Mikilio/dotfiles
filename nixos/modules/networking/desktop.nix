@@ -7,30 +7,60 @@
 }: let
   cfg = config.dotfiles.networking;
 
-  # NetworkManager has no global default for secret flags: without this,
-  # wifi passwords are stored in plain text in the connection profile
-  # (/etc/NetworkManager/system-connections). Making the secret
-  # agent-owned on every pre-up moves it to the secret manager (the
-  # Secret Service, e.g. rosec via nm-applet) instead: the profile drops
-  # its plain-text copy and the agent is asked for the password on the
-  # next activation, which saves it there.
+  # NetworkManager has no global default for secret flags and no dispatcher
+  # event for connection creation, so a systemd path unit watches the profile
+  # directory instead: wifi profiles that appear there store their password
+  # in plain text, so new ones are made agent-owned (the secret agent, e.g.
+  # nm-applet with the Secret Service, then saves the password in the secret
+  # manager) and drop their plain-text copy. Profiles that already existed
+  # when this first ran are only marked as known and left untouched.
   wifiSecretsAgentOwned = pkgs.writeShellScript "wifi-secrets-agent-owned" ''
-    [ "''${NM_DISPATCHER_ACTION:-}" = "pre-up" ] || exit 0
-
-    con="''${CONNECTION_UUID:-}"
-    [ -n "$con" ] || exit 0
-
+    profiles=/etc/NetworkManager/system-connections
+    state=/var/lib/network-manager-wifi-secrets
     nmcli=/run/current-system/sw/bin/nmcli
 
-    type="$($nmcli --get-values connection.type connection show "$con" 2>/dev/null)" || exit 0
-    [ "$type" = "802-11-wireless" ] || exit 0
+    shopt -s nullglob
+    files=("$profiles"/*)
 
-    flags="$($nmcli --get-values 802-11-wireless-security.psk-flags connection show "$con" 2>/dev/null)" || exit 0
-    psk="$($nmcli --show-secrets --get-values 802-11-wireless-security.psk connection show "$con" 2>/dev/null)" || psk=""
-    [ "$flags" = "0" ] && [ -n "$psk" ] || exit 0
+    # First run: treat everything that already exists as known so only
+    # connections created from now on are converted.
+    if [ ! -d "$state" ]; then
+      mkdir -p "$state"
+      for f in "''${files[@]}"; do
+        uuid=$(sed -n -E 's/^uuid=(.+)$/\1/p' "$f" | head -n1)
+        [ -n "$uuid" ] && : > "$state/$uuid"
+      done
+      exit 0
+    fi
 
-    $nmcli connection modify "$con" 802-11-wireless-security.psk-flags 1 &&
-      $nmcli connection modify "$con" 802-11-wireless-security.psk ""
+    # The state directory can disappear again while the script is not
+    # running; markers must stay writable either way.
+    mkdir -p "$state"
+
+    for f in "''${files[@]}"; do
+      uuid=$(sed -n -E 's/^uuid=(.+)$/\1/p' "$f" | head -n1)
+      [ -n "$uuid" ] || continue
+      [ -e "$state/$uuid" ] && continue
+
+      # Only wifi profiles with a stored plain-text password qualify.
+      grep -q '^\[wifi-security\]' "$f" && grep -q '^psk=' "$f" || continue
+
+      flags=$(sed -n -E 's/^psk-flags=([0-9]+)$/\1/p' "$f" | head -n1)
+      if [ "''${flags:-0}" != "0" ]; then
+        : > "$state/$uuid"
+        continue
+      fi
+
+      # Make the secret agent-owned so the password is saved by the secret
+      # manager (the Secret Service, e.g. rosec via nm-applet) and drop the
+      # plain-text copy from the profile.
+      if
+        $nmcli connection modify "$uuid" 802-11-wireless-security.psk-flags 1 &&
+          $nmcli connection modify "$uuid" 802-11-wireless-security.psk ""
+      then
+        : > "$state/$uuid"
+      fi
+    done
   '';
 in {
   config = lib.mkIf (cfg.target == "desktop") ({
@@ -53,13 +83,8 @@ in {
           dns = "systemd-resolved";
           # Note: a `wifi-security.psk-flags` default here is not a
           # supported NetworkManager.conf key (NM ignores it); the
-          # dispatcher script above is what enforces agent-owned secrets.
-          dispatcherScripts = [
-            {
-              type = "pre-up";
-              source = wifiSecretsAgentOwned;
-            }
-          ];
+          # path-triggered service above is what enforces agent-owned
+          # secrets.
         };
 
         # to setup networks and infrastructure shenanigans
@@ -86,6 +111,25 @@ in {
           };
         };
       };
+
+      systemd = {
+        # Watches for new connection profiles and runs the conversion
+        # service whenever the profile directory changes.
+        paths.network-manager-wifi-secrets = {
+          description = "Watch for new NetworkManager connections";
+          wantedBy = ["multi-user.target"];
+          pathConfig.PathChanged = ["/etc/NetworkManager/system-connections"];
+        };
+        services.network-manager-wifi-secrets = {
+          description = "Store wifi passwords of new connections in the secret manager";
+          after = ["NetworkManager.service"];
+          wantedBy = ["multi-user.target"];
+          serviceConfig = {
+            Type = "oneshot";
+            ExecStart = "${wifiSecretsAgentOwned}";
+          };
+        };
+      };
     }
     // lib.optionalAttrs (options.environment?persistence)
     {
@@ -102,6 +146,7 @@ in {
           directories = [
             "/var/lib/nftables"
             "/var/lib/NetworkManager"
+            "/var/lib/network-manager-wifi-secrets"
           ];
           files = ["/var/lib/NetworkManager/seen-bssids"];
         };
