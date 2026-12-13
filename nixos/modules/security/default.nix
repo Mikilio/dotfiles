@@ -21,7 +21,7 @@
     // lib.optionalAttrs (options.environment?persistence)
     {
       environment.persistence = {
-        "/persistent" = {
+        "/persistent/storage" = {
           directories = [
             "/var/lib/tpm2-tss"
             "/var/lib/usbguard"

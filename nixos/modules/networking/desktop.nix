@@ -45,7 +45,10 @@ in {
         resolved = {
           enable = true;
           settings.Resolve = {
-            DNSOverTLS = "true";
+            # "true" is strict DoT: DNS to a server without DoT support fails.
+            # Opportunistic keeps DoT where supported and falls back to plain DNS
+            # on networks that don't support it.
+            DNSOverTLS = "opportunistic";
             DNSSEC = "allow-downgrade";
           };
         };
@@ -54,7 +57,7 @@ in {
     // lib.optionalAttrs (options.environment?persistence)
     {
       environment.persistence = {
-        "/persistent" = {
+        "/persistent/storage" = {
           directories = [
             {
               directory = "/etc/NetworkManager/system-connections";
