@@ -6,6 +6,8 @@
 }: let
   wrap = cmds: lib.strings.concatStrings (lib.map (cmd: "uwsm app -- ${cmd} & ") cmds);
 
+  luaString = lib.generators.toLua {};
+
   getMatch = sp:
     if sp.match ? initialClass
     then {initial_class = sp.match.initialClass;}
@@ -50,8 +52,22 @@
     workspace = "special:scratch_${name}";
     gaps_out = 60;
     layout = "scrolling";
-    on_created_empty = lib.generators.mkLuaInline ''"${wrap sp.command}"'';
     layout_opts.focus_fit_method = 1;
+  };
+
+  # `on_created_empty` workspace rules are deprecated in favour of the
+  # `workspace.created` event.
+  workspaceCreatedHandler = name: sp: {
+    _args = [
+      "workspace.created"
+      (lib.generators.mkLuaInline ''
+        function(ws)
+          if not ws.is_empty then return end
+          if ws.addressable_name ~= ${luaString "special:scratch_${name}"} then return end
+          hl.exec_cmd(${luaString (wrap sp.command)})
+        end
+      '')
+    ];
   };
 
   windowRule = name: sp: {
@@ -113,6 +129,8 @@ in {
       );
 
       workspace_rule = lib.mkAfter (lib.attrsets.mapAttrsToList workspaceRule config.wayland.windowManager.hyprland.scratchpads);
+
+      on = lib.attrsets.mapAttrsToList workspaceCreatedHandler config.wayland.windowManager.hyprland.scratchpads;
 
       bind = lib.attrsets.mapAttrsToList keybind config.wayland.windowManager.hyprland.scratchpads;
     };
