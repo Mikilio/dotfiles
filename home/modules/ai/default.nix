@@ -5,6 +5,12 @@
   options,
   ...
 }: {
+  imports = [
+    # `programs.herdr.plugins` is provided by the local herdr module; upstream
+    # home-manager only ships the base herdr options.
+    ../herdr.nix
+  ];
+
   config = {
     programs = let
       context = ''

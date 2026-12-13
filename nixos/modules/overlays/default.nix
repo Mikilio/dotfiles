@@ -75,6 +75,9 @@ in {
           };
 
         inherit (stable) davfs2;
+        # Floorp was removed from nixpkgs unstable on 2026-11-27; keep using
+        # the stable binary until the module is migrated to another browser.
+        inherit (stable) floorp-bin floorp-bin-unwrapped;
 
         discord = prev.discord-canary.override {
           nss = prev.nss_latest;

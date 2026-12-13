@@ -127,10 +127,8 @@ in {
     };
 
     gtk = {
-      gtk2 = {
-        configLocation = "${config.xdg.configHome}/gtk-2.0/gtkrc";
-        extraConfig = ''gtk-im-module="fcitx"'';
-      };
+      # GTK2 is EOL and marked broken in nixpkgs (removal scheduled for
+      # NixOS 27.05); only GTK3/GTK4 still get the fcitx IME module.
       gtk3.extraConfig.gtk-im-module = "fcitx";
       gtk4.extraConfig.gtk-im-module = "fcitx";
     };

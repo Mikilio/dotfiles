@@ -10,6 +10,31 @@
 
   cfg = config.programs.herdr;
 
+  binPath =
+    if cfg.package == null
+    then "herdr"
+    else "${lib.getExe cfg.package}";
+
+  # Plugin manifests this module wants to have registered. herdr resolves a
+  # linked path to its canonical form, so the desired set is keyed on the
+  # canonical store path of each configured package.
+  desiredPluginManifests = lib.toJSON (
+    lib.mapAttrsToList (_id: plugin: "${toString plugin.package}/herdr-plugin.toml") cfg.plugins
+  );
+
+  # Plugin ids registered from the nix store that are no longer configured.
+  stalePluginIds = ''
+    .result.plugins[]?
+    | select((.manifest_path // "") | startswith($store))
+    | select((.manifest_path as $p | $desired | index($p)) | not)
+    | .plugin_id
+  '';
+
+  # Configured plugin manifests that are not registered yet.
+  missingPluginManifests = ''
+    ($desired - [.result.plugins[]?.manifest_path?])[]
+  '';
+
   facterReport =
     if osConfig != null && osConfig ? hardware.facter && osConfig.hardware.facter ? report
     then osConfig.hardware.facter.report
@@ -35,13 +60,13 @@
 
   attachScript = pkgs.writeShellApplication {
     name = "herdr-attach";
-    runtimeInputs = [cfg.package pkgs.coreutils];
+    runtimeInputs = lib.optional (cfg.package != null) cfg.package ++ [pkgs.coreutils];
     text = ''
       # Fallback matches programs.herdr.socketPath for shells started without it.
       socket_path="''${HERDR_SOCKET_PATH:-$HOME/.config/herdr/herdr.sock}"
       export HERDR_SOCKET_PATH="$socket_path"
-      if [ -S "$socket_path" ] && timeout 5 ${lib.getExe cfg.package} api snapshot >/dev/null 2>&1; then
-        exec ${lib.getExe cfg.package}
+      if [ -S "$socket_path" ] && timeout 5 ${binPath} api snapshot >/dev/null 2>&1; then
+        exec ${binPath}
       fi
       exec ${lib.getExe pkgs.bashInteractive}
     '';
@@ -51,12 +76,12 @@
   # sources it rather than taking the user manager's environment.
   serveScript = pkgs.writeShellApplication {
     name = "herdr-serve";
-    runtimeInputs = [cfg.package];
+    runtimeInputs = lib.optional (cfg.package != null) cfg.package;
     text = ''
       # 2>/dev/null drops the `tty` diagnostic from GPG_TTY=$(tty).
       # shellcheck disable=SC1091
       . "${config.home.sessionVariablesPackage}/etc/profile.d/hm-session-vars.sh" 2>/dev/null
-      exec ${lib.getExe cfg.package} server
+      exec ${binPath} server
     '';
   };
 in {
@@ -107,6 +132,41 @@ in {
         is available.
       '';
     };
+
+    # Vendored from the Mikilio/home-manager herdr-plugins branch; upstream
+    # home-manager still lacks plugin registration.
+    plugins = mkOption {
+      type = with lib.types;
+        attrsOf (submodule {
+          options = {
+            package = mkOption {
+              type = either package path;
+              description = ''
+                The plugin package or a path to the plugin directory. Its top
+                level must contain a {file}`herdr-plugin.toml` manifest; herdr
+                reads the plugin id from that manifest when linking.
+              '';
+            };
+          };
+        });
+      default = {};
+      example = lib.literalExpression ''
+        {
+          "chmarax.herdr-nvim" = {
+            package = pkgs.herdr-nvim;
+          };
+        }
+      '';
+      description = ''
+        Plugins to register with herdr. Each value is a plugin package or a
+        path to a plugin directory; its top level must contain a
+        {file}`herdr-plugin.toml` manifest, from which herdr reads the plugin
+        id.
+
+        Plugins registered outside this option, for example with
+        {command}`herdr plugin install`, are left untouched.
+      '';
+    };
   };
 
   config = mkIf cfg.enable {
@@ -129,6 +189,28 @@ in {
     # created the directory before the user manager reaches default.target.
     home.activation.createHerdrSocketDir = lib.hm.dag.entryAfter ["writeBoundary"] ''
       mkdir -p "$(dirname ${lib.escapeShellArg cfg.socketPath})"
+    '';
+
+    home.activation.herdrPlugins = lib.hm.dag.entryAfter ["createHerdrSocketDir"] ''
+      registered="$(${binPath} plugin list --json 2>/dev/null || true)"
+
+      # `plugin list` falls back to the on-disk registry when no server is
+      # running, so the diff below still converges. `plugin unlink` needs a
+      # reachable server and is therefore deferred (best effort) until the
+      # next activation, while `plugin link` persists offline.
+      printf '%s' "$registered" \
+        | ${lib.getExe pkgs.jq} -r \
+          --arg store "/nix/store/" \
+          --argjson desired ${lib.escapeShellArg desiredPluginManifests} '${stalePluginIds}' \
+        | while read -r id; do
+            [ -n "$id" ] && ${binPath} plugin unlink "$id" >/dev/null 2>&1 || true
+          done
+
+      printf '%s' "$registered" \
+        | ${lib.getExe pkgs.jq} -r --argjson desired ${lib.escapeShellArg desiredPluginManifests} '${missingPluginManifests}' \
+        | while read -r manifest; do
+            [ -n "$manifest" ] && ${binPath} plugin link "$manifest" >/dev/null 2>&1 || true
+          done
     '';
 
     # A slice rather than the service, so the ceiling and the oomd policy also

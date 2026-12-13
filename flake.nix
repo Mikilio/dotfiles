@@ -76,7 +76,7 @@
     };
 
     home-manager = {
-      url = "github:Mikilio/home-manager/herdr-plugins";
+      url = "github:nix-community/home-manager";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 

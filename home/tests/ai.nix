@@ -10,10 +10,16 @@ in
     name = "home-ai";
     module = self.homeModules.ai;
     # The module's `programs.herdr.plugins` references `pkgs.herdr-nvim`,
-    # which the repo overlay provides (not the nixpkgs fork). The overlay
-    # module also pulls in NUR.
+    # which the repo overlay provides. The overlay module also pulls in NUR.
+    #
+    # `ai` now imports the local herdr module, which derives the slice ceiling
+    # from the facter report; give the VM the same report the real machine has.
     modules = [
       self.nixosModules.overlays
+      ({...}: {
+        hardware.facter.reportPath = ../../fixtures/facter.json;
+        hardware.facter.enable = lib.mkForce false;
+      })
     ];
     testScript =
       loginScript
